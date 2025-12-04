@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LifeGuard Pro — Fall Detection Monitor</title>
+
+  <!-- Chart.js (already used in your design) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* ------------------------------
+       Compacted CSS from your design
+       ------------------------------ */
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:Segoe UI,Roboto,system-ui,-apple-system; background:linear-gradient(135deg,#e0f2fe 0,#fff 50%,#f3e8ff 100%);min-height:100vh;color:#0f172a}
+    .header{background:#fff;padding:1.25rem;border-bottom:4px solid #2563eb;box-shadow:0 4px 6px rgba(0,0,0,.06)}
+    .header-content{max-width:1200px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:1rem}
+    .logo-section{display:flex;align-items:center;gap:0.75rem}
+    .logo-icon{background:#2563eb;padding:.5rem;border-radius:8px}
+    .logo-text h1{font-size:1.5rem;color:#0f172a}
+    .logo-text p{font-size:.85rem;color:#6b7280}
+    .connection-status{ text-align:right}
+    .status-indicator{display:flex;align-items:center;gap:.5rem}
+    .status-dot{width:12px;height:12px;border-radius:999px}
+    .status-connected{background:#10b981}
+    .status-disconnected{background:#ef4444}
+    .alert-banner{background:#dc2626;color:#fff;padding:1rem;border-radius:8px;max-width:1200px;margin:1rem auto;display:none;animation:pulse 1.6s infinite}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.85}}
+    .container{max-width:1200px;margin:1.25rem auto;padding:0 1rem}
+    .card{background:#fff;border-radius:12px;padding:1rem;margin-bottom:1rem;box-shadow:0 6px 20px rgba(16,24,40,.06);border:1px solid #eef2ff}
+    .card-header{display:flex;justify-content:space-between;align-items:center}
+    .btn{padding:.6rem 1rem;border-radius:10px;border:none;cursor:pointer;font-weight:600}
+    .btn-connect{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff}
+    .btn-disconnect{background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff}
+    .grid{display:grid;gap:1rem}
+    .grid-2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+    .status-card{text-align:center;padding:1.25rem;border-radius:10px}
+    .status-value{font-size:2rem;font-weight:800}
+    .status-still{background:#d1fae5}
+    .status-warning{background:#fef3c7}
+    .status-alert{background:#fee2e2}
+    .status-fall{background:#fee2e2;border:2px solid #fca5a5}
+    .small{font-size:.85rem;color:#475569}
+    .chart-container{height:260px}
+    .guardian-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
+    .notified-badge{background:#10b981;color:#fff;padding:.25rem .5rem;border-radius:999px;font-weight:700;font-size:.8rem}
+    footer{padding:1.5rem;text-align:center;color:#64748b}
+    .sensor-row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem}
+    .sensor-item{background:#f8fafc;padding:.5rem .75rem;border-radius:8px;font-weight:700}
+    .hidden{display:none}
+    /* responsive */
+    @media (max-width:720px){.header-content{flex-direction:column;align-items:flex-start}.card-header{flex-direction:column;align-items:flex-start;gap:.75rem}}
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-content">
+      <div class="logo-section">
+        <div class="logo-icon" aria-hidden>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+        </div>
+        <div class="logo-text">
+          <h1>LifeGuard Pro</h1>
+          <p>Advanced real-time fall detection</p>
+        </div>
+      </div>
+
+      <div class="connection-status">
+        <div class="small">Connection Status</div>
+        <div class="status-indicator" aria-live="polite">
+          <div id="statusDot" class="status-dot status-disconnected"></div>
+          <div id="statusText" style="font-weight:700;color:#ef4444">Disconnected</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Alert -->
+  <div id="alertBanner" class="alert-banner" role="alert">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
+      <div>
+        <div style="font-weight:800">⚠️ FALL DETECTED — EMERGENCY ALERT ACTIVE</div>
+        <div class="small">Notifying guardians and sending SMS alert...</div>
+      </div>
+      <div style="display:flex;gap:.5rem">
+        <button id="ackBtn" class="btn" onclick="resetAlert()" style="background:#fff;color:#dc2626;border-radius:8px">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- Controls -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 style="font-size:1.125rem">Device Connection</h2>
+          <div class="small">HM-10 Bluetooth (BLE Serial) — Web Bluetooth API</div>
+          <div id="lastData" class="small" style="margin-top:.5rem;color:#334155"></div>
+        </div>
+
+        <div style="display:flex;gap:.5rem;align-items:center">
+          <button id="connectBtn" class="btn btn-connect" onclick="connectDevice()">Connect HM-10</button>
+          <button id="disconnectBtn" class="btn btn-disconnect hidden" onclick="disconnectDevice()">Disconnect</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status + Location -->
+    <section class="grid grid-2">
+      <div class="card">
+        <h3 style="margin-bottom:.5rem">Activity Status</h3>
+        <div id="statusCard" class="status-card status-still">
+          <div id="statusValue" class="status-value">STILL</div>
+          <div id="statusMessage" class="small">Waiting for data...</div>
+          <div class="sensor-row" id="sensorRow" style="margin-top:.75rem"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:.5rem">Location</h3>
+        <div style="display:flex;flex-direction:column;gap:.5rem">
+          <div class="small">Coordinates</div>
+          <div id="coordinates" style="font-family:monospace;font-weight:700">— , —</div>
+          <div class="small">Address</div>
+          <div id="address" style="font-weight:700">Unknown</div>
+          <a id="mapLink" class="btn" style="background:#059669;color:white;text-decoration:none;display:inline-block;margin-top:.5rem" href="#" target="_blank">View on Map</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="grid grid-2">
+      <div class="card">
+        <h3>Gyroscope (°/s)</h3>
+        <div class="chart-container">
+          <canvas id="gyroChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Gyro Magnitude</h3>
+        <div class="chart-container">
+          <canvas id="magChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Guardians -->
+    <section class="card">
+      <h3>Emergency Contacts</h3>
+      <div class="guardian-grid" style="margin-top:1rem">
+        <div style="padding:1rem;border-radius:10px;background:linear-gradient(135deg,#faf5ff,#eff6ff);border:1px solid #e9d5ff">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <div style="font-weight:800">Dr. Sarah Johnson</div>
+              <div class="small">Primary Caretaker</div>
+            </div>
+            <div id="badge1" class="notified-badge hidden">Notified</div>
+          </div>
+          <div style="margin-top:.75rem">
+            <div class="small">Phone: <span style="font-weight:700">+1 (555) 123-4567</span></div>
+            <div class="small">Email: <span style="font-weight:700">sarah.j@healthcare.com</span></div>
+          </div>
+        </div>
+
+        <div style="padding:1rem;border-radius:10px;background:linear-gradient(135deg,#faf5ff,#eff6ff);border:1px solid #e9d5ff">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <div style="font-weight:800">Michael Chen</div>
+              <div class="small">Family Guardian</div>
+            </div>
+            <div id="badge2" class="notified-badge hidden">Notified</div>
+          </div>
+          <div style="margin-top:.75rem">
+            <div class="small">Phone: <span style="font-weight:700">+1 (555) 987-6543</span></div>
+            <div class="small">Email: <span style="font-weight:700">mchen@email.com</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="alertSuccess" class="alert-success hidden" style="margin-top:1rem;padding:.75rem;background:#d1fae5;border:1px solid #6ee7b7;border-radius:10px">
+        Emergency Alerts Sent
+      </div>
+    </section>
+
+    <footer>
+      LifeGuard Pro — Fall Detection • Built with Web Bluetooth & Twilio
+    </footer>
+  </main>
+
+  <!-- -------------------
+       JavaScript code
+       ------------------- -->
+  <script>
+  // ----------------------------
+  // Configuration & thresholds
+  // ----------------------------
+  const SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb"; // HM-10 service
+  const CHAR_UUID    = "0000ffe1-0000-1000-8000-00805f9b34fb"; // HM-10 characteristic
+
+  // Final thresholds you defined:
+  // STILL < 45
+  // WARNING 45 - 50
+  // ALERT   50 - 55
+  // FALL    > 55
+  const THRESHOLD_STILL = 45.0;
+  const THRESHOLD_WARN  = 50.0;
+  const THRESHOLD_ALERT = 55.0;
+
+  // Backend SMS endpoint (run node server on localhost:3000)
+  const SMS_ENDPOINT = "http://localhost:3000/sendsms";
+
+  // Rate limiting SMS: don't spam. After a fall, wait until reset to send again.
+  let smsSentForCurrentFall = false;
+
+  // BLE objects
+  let device = null;
+  let characteristic = null;
+
+  // UI references
+  const statusDot = document.getElementById("statusDot");
+  const statusText = document.getElementById("statusText");
+  const connectBtn = document.getElementById("connectBtn");
+  const disconnectBtn = document.getElementById("disconnectBtn");
+  const lastData = document.getElementById("lastData");
+  const statusValue = document.getElementById("statusValue");
+  const statusMessage = document.getElementById("statusMessage");
+  const sensorRow = document.getElementById("sensorRow");
+  const alertBanner = document.getElementById("alertBanner");
+  const badge1 = document.getElementById("badge1");
+  const badge2 = document.getElementById("badge2");
+  const alertSuccess = document.getElementById("alertSuccess");
+  const mapLink = document.getElementById("mapLink");
+  const coordinatesEl = document.getElementById("coordinates");
+  const addressEl = document.getElementById("address");
+
+  // Chart data buffers
+  const MAX_POINTS = 60;
+  const gyroData = { x:[], y:[], z:[], labels:[] };
+  const magData  = { m:[], labels:[] };
+
+  // Create Chart.js charts
+  const gyroCtx = document.getElementById("gyroChart").getContext("2d");
+  const gyroChart = new Chart(gyroCtx, {
+    type: "line",
+    data: {
+      labels: gyroData.labels,
+      datasets: [
+        { label: "GX", data: gyroData.x, borderColor: "#f59e0b", tension: 0.2 },
+        { label: "GY", data: gyroData.y, borderColor: "#8b5cf6", tension: 0.2 },
+        { label: "GZ", data: gyroData.z, borderColor: "#ec4899", tension: 0.2 }
+      ]
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      scales: { x: { display:false }, y: { beginAtZero:false } }
+    }
+  });
+
+  const magCtx = document.getElementById("magChart").getContext("2d");
+  const magChart = new Chart(magCtx, {
+    type: "line",
+    data: {
+      labels: magData.labels,
+      datasets: [{ label:"Gyro Mag", data: magData.m, borderColor: "#2563eb", tension:0.2 }]
+    },
+    options: { responsive:true, animation:false, scales:{ x:{display:false}, y:{beginAtZero:true} } }
+  });
+
+  // ----------------------------
+  // UI Helpers
+  // ----------------------------
+  function setConnectedUI(connected){
+    if(connected){
+      statusDot.classList.remove("status-disconnected");
+      statusDot.classList.add("status-connected");
+      statusText.textContent = "Connected";
+      statusText.style.color = "#10b981";
+      connectBtn.classList.add("hidden");
+      disconnectBtn.classList.remove("hidden");
+    } else {
+      statusDot.classList.remove("status-connected");
+      statusDot.classList.add("status-disconnected");
+      statusText.textContent = "Disconnected";
+      statusText.style.color = "#ef4444";
+      connectBtn.classList.remove("hidden");
+      disconnectBtn.classList.add("hidden");
+    }
+  }
+
+  function pushSensorValues(gx,gy,gz,gyroMag){
+    const t = new Date().toLocaleTimeString();
+    gyroData.labels.push(t); magData.labels.push(t);
+    gyroData.x.push(gx); gyroData.y.push(gy); gyroData.z.push(gz); magData.m.push(gyroMag);
+
+    if(gyroData.labels.length>MAX_POINTS){
+      gyroData.labels.shift(); magData.labels.shift();
+      gyroData.x.shift(); gyroData.y.shift(); gyroData.z.shift(); magData.m.shift();
+    }
+    gyroChart.update(); magChart.update();
+  }
+
+  function updateStatusUI(stateTextStr, gyroMag, gx,gy,gz){
+    statusValue.textContent = stateTextStr;
+    // adjust color / card style
+    const card = document.getElementById("statusCard");
+    card.className = "status-card";
+    if(stateTextStr==="STILL"){ card.classList.add("status-still"); statusMessage.textContent = "No significant movement." }
+    else if(stateTextStr==="WARNING"){ card.classList.add("status-warning"); statusMessage.textContent = "Irregular movement detected." }
+    else if(stateTextStr==="ALERT"){ card.classList.add("status-alert"); statusMessage.textContent = "High-risk movement — possible fall." }
+    else if(stateTextStr==="FALL"){ card.classList.add("status-fall"); statusMessage.textContent = "Fall detected! Sending alerts..." }
+
+    // sensor mini chips
+    sensorRow.innerHTML = "";
+    addChip("GyroMag", gyroMag.toFixed(2));
+    addChip("GX", gx.toFixed(2));
+    addChip("GY", gy.toFixed(2));
+    addChip("GZ", gz.toFixed(2));
+  }
+
+  function addChip(label, value){
+    const el = document.createElement("div");
+    el.className = "sensor-item";
+    el.textContent = `${label}: ${value}`;
+    sensorRow.appendChild(el);
+  }
+
+  // --------------
+  // SMS function
+  // --------------
+  async function sendSMS(alertText = "⚠ Fall detected! Immediate assistance required.") {
+    if(smsSentForCurrentFall) {
+      console.log("SMS already sent for this fall — awaiting reset.");
+      return;
+    }
+    try {
+      const res = await fetch(SMS_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type":"application/json" },
+        body: JSON.stringify({ alert: alertText })
+      });
+      const data = await res.json();
+      console.log("SMS response:", data);
+      if(data && data.success){
+        smsSentForCurrentFall = true;
+        // update UI
+        alertBanner.classList.add("active");
+        badge1.classList.remove("hidden");
+        badge2.classList.remove("hidden");
+        alertSuccess.classList.remove("hidden");
+      } else {
+        console.warn("SMS API responded with failure:", data);
+      }
+    } catch(err){
+      console.error("Failed to send SMS:", err);
+    }
+  }
+
+  // reset alert so next fall can trigger SMS again
+  function resetAlert(){
+    smsSentForCurrentFall = false;
+    alertBanner.classList.remove("active");
+    badge1.classList.add("hidden");
+    badge2.classList.add("hidden");
+    alertSuccess.classList.add("hidden");
+    // restore status card (still)
+    updateStatusUI("STILL", 0,0,0,0);
+  }
+
+  // ----------------------------
+  // BLE connection & parsing
+  // ----------------------------
+  async function connectDevice(){
+    // Basic check
+    if(!navigator.bluetooth){
+      document.getElementById("bluetoothWarning").style.display = "block";
+      alert("Your browser does not support Web Bluetooth API. Use Chrome on desktop or Android.");
+      return;
+    }
+
+    try {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE_UUID] }],
+        optionalServices: [SERVICE_UUID]
+      });
+
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE_UUID);
+      characteristic = await service.getCharacteristic(CHAR_UUID);
+
+      await characteristic.startNotifications();
+      characteristic.addEventListener("characteristicvaluechanged", handleCharacteristicValueChanged);
+
+      setConnectedUI(true);
+      lastData.textContent = `Connected to ${device.name || device.id}`;
+    } catch(err){
+      console.error("Connection failed:", err);
+      alert("Connection failed: " + err);
+    }
+  }
+
+  function onDisconnected(){
+    console.log("Device disconnected");
+    setConnectedUI(false);
+    lastData.textContent = "Disconnected";
+  }
+
+  async function disconnectDevice(){
+    try {
+      if(characteristic){
+        try { await characteristic.stopNotifications(); } catch(e) {}
+        characteristic.removeEventListener("characteristicvaluechanged", handleCharacteristicValueChanged);
+      }
+      if(device && device.gatt.connected){
+        device.gatt.disconnect();
+      }
+    } finally {
+      device = null; characteristic = null;
+      setConnectedUI(false);
+      lastData.textContent = "Disconnected";
+    }
+  }
+
+  // parse incoming HM-10 packets robustly
+  function handleCharacteristicValueChanged(event){
+    // HM-10 typically sends ASCII text; decode
+    const decoder = new TextDecoder("utf-8");
+    const raw = decoder.decode(event.target.value);
+    // Some modules may buffer partial lines — we handle newline delimiting
+    processIncomingData(raw);
+  }
+
+  // buffer for stream assembly (line by line)
+  let streamBuffer = "";
+
+  function processIncomingData(chunk){
+    streamBuffer += chunk;
+    // split on newline characters; HM-10 often sends \r\n or \n
+    const lines = streamBuffer.split(/[\r\n]+/);
+    // keep last partial line in buffer
+    if(!streamBuffer.endsWith("\n") && !streamBuffer.endsWith("\r")) {
+      streamBuffer = lines.pop() || "";
+    } else {
+      streamBuffer = "";
+    }
+    lines.forEach(line => {
+      if(line.trim().length>0) {
+        parseLine(line.trim());
+      }
+    });
+  }
+
+  // expected formats:
+  // STATE:STILL / STATE:WARNING / STATE:ALERT / STATE:FALL
+  // DATA:gx,gy,gz,gyroMag,roll,pitch
+  // or anything similar — parser is resilient
+  function parseLine(line){
+    console.log("RX:", line);
+    lastData.textContent = `Last: ${line}`;
+
+    if(line.startsWith("STATE:")){
+      const s = line.split(":")[1].trim();
+      // update UI (we still need a gyroMag value for charts; if none available, use 0)
+      updateStatusUI(s, 0,0,0);
+      if(s === "FALL"){
+        // manually call SMS if Arduino reports state
+        sendSMS();
+        alertBanner.classList.add("active");
+      }
+      return;
+    }
+
+    if(line.startsWith("DATA:")){
+      // DATA:gx,gy,gz,gyroMag,roll,pitch
+      const payload = line.substring(5).split(",").map(x => parseFloat(x));
+      if(payload.length >= 4){
+        const [gx,gy,gz,gyroMag] = payload;
+        // push charts
+        pushSensorValues(gx,gy,gz,gyroMag);
+        // classify locally using thresholds and update UI
+        classifyAndUpdate(gyroMag, gx, gy, gz);
+      }
+      return;
+    }
+
+    // fallback if line is comma separated numbers (no prefix)
+    const parts = line.split(",").map(x => x.trim());
+    const nums = parts.map(n => parseFloat(n)).filter(n => !Number.isNaN(n));
+    if(nums.length >= 4){
+      const [gx,gy,gz,gyroMag] = nums;
+      pushSensorValues(gx,gy,gz,gyroMag);
+      classifyAndUpdate(gyroMag, gx,gy,gz);
+      return;
+    }
+
+    // unknown string — ignore or show
+  }
+
+  // local classification (mirrors Arduino thresholds)
+  function classifyAndUpdate(gyroMag, gx,gy,gz){
+    let state = "STILL";
+    if(gyroMag < THRESHOLD_STILL) state = "STILL";
+    else if(gyroMag >= THRESHOLD_STILL && gyroMag < THRESHOLD_WARN) state = "WARNING";
+    else if(gyroMag >= THRESHOLD_WARN && gyroMag < THRESHOLD_ALERT) state = "ALERT";
+    else if(gyroMag >= THRESHOLD_ALERT) state = "FALL";
+
+    updateStatusUI(state, gyroMag, gx,gy,gz);
+
+    // trigger SMS & UI for FALL
+    if(state === "FALL"){
+      // show alert banner and send SMS once per fall
+      alertBanner.classList.add("active");
+      sendSMS();
+    }
+  }
+
+  // ----------------------------
+  // Geolocation (optional, simulated)
+  // ----------------------------
+  // If you want to use real geolocation, call navigator.geolocation.getCurrentPosition(...)
+  // For demo we set a default coordinate; you can overwrite by calling setLocation()
+  function setLocation(lat = 22.5726, lon = 88.3639, address = "Kolkata, West Bengal, India"){
+    coordinatesEl.textContent = `${lat.toFixed(6)}°N, ${lon.toFixed(6)}°E`;
+    addressEl.textContent = address;
+    mapLink.href = `https://www.google.com/maps?q=${lat},${lon}`;
+  }
+  setLocation(); // default
+
+  // ----------------------------
+  // Expose reset as global so button can call
+  // ----------------------------
+  window.resetAlert = resetAlert;
+
+  // ----------------------------
+  // Auto reconnect hint & cleanup on page unload
+  // ----------------------------
+  window.addEventListener("beforeunload", async () => {
+    try{ await disconnectDevice(); } catch(e){}
+  });
+
+  </script>
+</body>
+</html>
